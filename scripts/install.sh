@@ -1,10 +1,13 @@
 #!/bin/bash
 #
 # Walnut AI CLI Installer (macOS / Linux)
-# Usage: curl -fsSL https://raw.githubusercontent.com/walnutai-labs/Walnut-Extension/main/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/walnutai-labs/Walnut-Extension/main/scripts/install.sh | bash
 #
 
 set -e
+
+# The PATH of the shell that ran this, to tell whether it will find walnutai.
+ORIGINAL_PATH="$PATH"
 
 BOLD='\033[1m'
 GREEN='\033[0;32m'
@@ -26,12 +29,36 @@ echo ""
 echo -e "${BOLD}  🌰 Walnut AI CLI Installer${NC}"
 echo ""
 
+# Step 0: unzip. Bun's installer and this one both unpack zip files, and fresh
+# Ubuntu/Debian servers come without unzip: Bun's installer then quits. Install
+# it when we can (root with apt-get), else say exactly what to run.
+if ! command -v unzip &> /dev/null; then
+  if [ "$(id -u)" = "0" ] && command -v apt-get &> /dev/null; then
+    echo -e "  ${YELLOW}→${NC} Installing unzip..."
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unzip; } > /dev/null 2>&1 || true
+  fi
+  if ! command -v unzip &> /dev/null; then
+    echo -e "  ${RED}✗${NC} unzip is needed to install Walnut AI. Install it, then run this again:"
+    echo -e "     Debian/Ubuntu:  ${CYAN}sudo apt-get install -y unzip${NC}"
+    echo -e "     Fedora/RHEL:    ${CYAN}sudo dnf install -y unzip${NC}"
+    exit 1
+  fi
+  echo -e "  ${GREEN}✓${NC} unzip installed"
+fi
+
 # Step 1: Check/install Bun
 if command -v bun &> /dev/null; then
   echo -e "  ${GREEN}✓${NC} Bun v$(bun --version) found"
 else
   echo -e "  ${YELLOW}→${NC} Installing Bun..."
-  curl -fsSL https://bun.sh/install | bash 2>/dev/null
+  BUN_LOG="$(mktemp)"
+  if ! curl -fsSL https://bun.sh/install | bash > "$BUN_LOG" 2>&1; then
+    cat "$BUN_LOG"
+    rm -f "$BUN_LOG"
+    echo -e "  ${RED}✗${NC} Bun install failed (its message is above). Fix that, or run: curl -fsSL https://bun.sh/install | bash"
+    exit 1
+  fi
+  rm -f "$BUN_LOG"
   export BUN_INSTALL="$HOME/.bun"
   export PATH="$BUN_INSTALL/bin:$PATH"
   if ! command -v bun &> /dev/null; then
@@ -106,11 +133,11 @@ echo -e "  ${GREEN}✓${NC} Linked globally"
 rm -rf "$TMPDIR"
 
 echo ""
-if command -v walnutai &> /dev/null; then
-  echo -e "  ${GREEN}${BOLD}✓ Walnut AI CLI installed!${NC}"
-else
-  echo -e "  ${GREEN}${BOLD}✓ Walnut AI CLI installed!${NC}"
-  echo -e "  ${YELLOW}  Restart your terminal or run:${NC}"
+echo -e "  ${GREEN}${BOLD}✓ Walnut AI CLI installed!${NC}"
+# This script's PATH has ~/.bun/bin; the shell that ran it may not, when Bun
+# was installed just now. Then walnutai is "command not found" until it does.
+if ! PATH="$ORIGINAL_PATH" command -v walnutai &> /dev/null; then
+  echo -e "  ${YELLOW}  Open a new terminal, or run this first:${NC}"
   echo -e "    ${CYAN}export PATH=\"\$HOME/.bun/bin:\$PATH\"${NC}"
 fi
 echo ""
